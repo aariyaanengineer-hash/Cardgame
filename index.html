@@ -57,14 +57,8 @@ h1{font-size:clamp(36px,6vw,58px)}
 <main>
 <p class="eyebrow">A game for two</p>
 <h1>Pick a card.<br><i>Make a moment.</i></h1>
-<p class="intro">Choose any face-down card. The remaining deck reshuffles every turn.</p>
-<nav class="modes" aria-label="Choose a dare deck">
-<button class="mode active" data-mode="all" aria-pressed="true">✧ Mix it up</button>
-<button class="mode" data-mode="random" aria-pressed="false">🎲 Random category</button>
-<button class="mode" data-mode="romantic" aria-pressed="false">Level 1</button>
-<button class="mode" data-mode="playful" aria-pressed="false">Level 2</button>
-<button class="mode" data-mode="bold" aria-pressed="false">Level 3</button>
-</nav>
+<p class="intro">A category is chosen automatically each turn. Pick any of its face-down cards.</p>
+
 <div class="turn"><span class="dot"></span><strong id="turn">Player 1’s turn</strong></div>
 <div class="random-result hidden" id="randomResult" role="status" aria-live="polite">🎲 Category: <strong id="randomName"></strong></div>
 <div class="table-grid" id="grid" aria-label="Choose any face-down card"></div>
@@ -75,7 +69,7 @@ h1{font-size:clamp(36px,6vw,58px)}
 </main>
 <footer><b>Good vibes only.</b> Only play dares you both feel comfortable with.</footer>
 <dialog id="playerDialog"><form id="nameForm"><h2>Make it yours.</h2><p>Set your names and take turns sharing the deck.</p><label for="p1">Player one</label><input id="p1" maxlength="26" required autocomplete="off"><label for="p2">Player two</label><input id="p2" maxlength="26" required autocomplete="off"><div class="dialog-actions"><button class="primary" type="submit">Save names</button><button class="secondary" type="button" id="cancel">Cancel</button></div><button class="reset" type="button" id="restart">Start over and reshuffle</button></form></dialog>
-<dialog id="deckDialog" class="editor-dialog"><form id="deckForm"><h2>Your own deck.</h2><p>Rename any category and type one dare per line. Mix it up draws from all three; Random category chooses one category each turn.</p>
+<dialog id="deckDialog" class="editor-dialog"><form id="deckForm"><h2>Your own deck.</h2><p>Rename any category and type one dare per line. The game chooses an available category automatically every turn.</p>
 <section class="deck-section"><label for="nameRomantic">Category 1 name</label><input id="nameRomantic" maxlength="40" autocomplete="off" placeholder="Level 1"><label class="dare-label" for="editRomantic">Dares</label><textarea id="editRomantic" placeholder="One dare per line…"></textarea></section>
 <section class="deck-section"><label for="namePlayful">Category 2 name</label><input id="namePlayful" maxlength="40" autocomplete="off" placeholder="Level 2"><label class="dare-label" for="editPlayful">Dares</label><textarea id="editPlayful" placeholder="One dare per line…"></textarea></section>
 <section class="deck-section"><label for="nameBold">Category 3 name</label><input id="nameBold" maxlength="40" autocomplete="off" placeholder="Level 3"><label class="dare-label" for="editBold">Dares</label><textarea id="editBold" placeholder="One dare per line…"></textarea></section>
@@ -176,7 +170,7 @@ function normalize(deck){
  }
  return result;
 }
-let state={mode:'all',randomCategory:null,players:['Player 1','Player 2'],turn:0,used:[],completed:0,active:null,decks:emptyDeck(),labels:{...defaults}};
+let state={randomCategory:null,players:['Player 1','Player 2'],turn:0,used:[],completed:0,active:null,decks:emptyDeck(),labels:{...defaults}};
 try{
  const saved=JSON.parse(localStorage.getItem(STORE));
  if(saved&&typeof saved==='object'){
@@ -184,7 +178,9 @@ try{
   state.decks=normalize(state.decks);
   state.labels=Object.fromEntries(categories.map(c=>[c,typeof state.labels?.[c]==='string'&&state.labels[c].trim()?state.labels[c].trim().slice(0,40):defaults[c]]));
   if(!Array.isArray(state.players)||state.players.length!==2||!state.players.every(p=>typeof p==='string'))state.players=['Player 1','Player 2'];
-  if(!['all','random',...categories].includes(state.mode))state.mode='all';
+  // Upgrade older saved games to automatic category selection.
+  if(state.mode&&state.mode!=='random')state.randomCategory=null;
+  delete state.mode;
   state.turn=state.turn===1?1:0;
   if(!Array.isArray(state.used))state.used=[];
   if(!Number.isInteger(state.completed)||state.completed<0)state.completed=0;
@@ -198,7 +194,6 @@ const save=()=>{try{localStorage.setItem(STORE,JSON.stringify(state))}catch{}};
 // Random category is selected uniformly among categories that have unused dares.
 // Keep it fixed for the whole turn (including a page refresh).
 function ensureRandomCategory(){
- if(state.mode!=='random')return;
  const active=findCard(state.active);
  if(active){state.randomCategory=active.category;return;}
  const eligible=categories.filter(cat=>allCards().some(c=>c.category===cat&&!state.used.includes(c.id)));
@@ -206,8 +201,8 @@ function ensureRandomCategory(){
   state.randomCategory=eligible.length?eligible[Math.floor(Math.random()*eligible.length)]:null;
  }
 }
-const pool=()=>allCards().filter(c=>state.mode==='all'||c.category===(state.mode==='random'?state.randomCategory:state.mode));
-const replayPool=()=>state.mode==='random'?allCards():pool();
+const pool=()=>allCards().filter(c=>c.category===state.randomCategory);
+const replayPool=()=>allCards();
 const available=()=>pool().filter(c=>!state.used.includes(c.id));
 // Fisher-Yates shuffle: every eligible card occupies a random position.
 function shuffle(cards){
@@ -222,12 +217,7 @@ function render(){
  ensureRandomCategory();
  const current=findCard(state.active),availableNow=available(),remaining=availableNow.length,total=pool().length;
  $('turn').textContent=state.players[state.turn]+"'s turn";
- document.querySelectorAll('.mode').forEach(b=>{
-  const on=b.dataset.mode===state.mode;
-  if(categories.includes(b.dataset.mode))b.textContent=state.labels[b.dataset.mode];
-  b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));b.disabled=!!current;
- });
- $('randomResult').classList.toggle('hidden',state.mode!=='random'||!state.randomCategory);
+ $('randomResult').classList.toggle('hidden',!state.randomCategory);
  $('randomName').textContent=state.randomCategory?state.labels[state.randomCategory]:'';
  const grid=$('grid');grid.replaceChildren();
  shuffle(availableNow).forEach((card,index)=>{
@@ -296,7 +286,6 @@ function openEditor(){fillEditor(state.decks);for(const c of categories)$(nameFi
 $('draw').addEventListener('click',replay);
 $('nextTurn').addEventListener('click',finish);
 $('revealDialog').addEventListener('cancel',e=>{e.preventDefault();finish();});
-document.querySelectorAll('.mode').forEach(b=>b.addEventListener('click',()=>{if(state.active||state.mode===b.dataset.mode)return;state.mode=b.dataset.mode;state.randomCategory=null;render();}));
 $('editDeck').addEventListener('click',openEditor);
 for(const category of categories)$(fields[category]).addEventListener('input',updateCount);
 $('sample').addEventListener('click',()=>fillEditor(sampleDecks));
@@ -308,7 +297,6 @@ $('deckForm').addEventListener('submit',e=>{
  state.labels=Object.fromEntries(categories.map(c=>[c,$(nameFields[c]).value.trim().slice(0,40)||defaults[c]]));
  if(JSON.stringify(next)!==JSON.stringify(state.decks)){
   state.decks=next;state.used=[];state.completed=0;state.turn=0;state.active=null;state.randomCategory=null;
-  if(state.mode!=='random'&&!pool().length)state.mode='all';
  }
  $('deckDialog').close();render();
 });
